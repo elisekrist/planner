@@ -1,0 +1,15 @@
+{
+  "name": "speaker-planner",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "test": "node --test src/lib/planner.test.js"
+  },
+  "dependencies": { "svelte": "^5.0.0", "lucide-svelte": "^0.468.0" },
+  "devDependencies": { "@sveltejs/vite-plugin-svelte": "^5.0.0", "vite": "^6.0.0", "typescript": "^5.7.0", "svelte-check": "^4.0.0", "@tsconfig/svelte": "^5.0.0" }
+}
