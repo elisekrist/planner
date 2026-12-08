@@ -246,21 +246,6 @@
 
   <main class="workspace">
     <div class="workspace__content">
-      <section class="sync-panel" aria-label="Skylagring">
-        <div class="sync-panel__heading"><strong aria-live="polite">{cloudLabels[cloudStatus]}</strong>
-          {#if !cloudToken}<button class="button button--secondary" onclick={createCloud}>Lagre i skyen</button>
-          {:else if cloudLoaded}<button class="button button--secondary" onclick={copyLink}>Kopier hemmelig lenke</button>{/if}
-        </div>
-        {#if !cloudToken}<p>Få samme foredrag, innsendinger og reiseplaner i flere nettlesere med en hemmelig lenke.</p>{/if}
-        {#if cloudStatus === 'offline'}<p>Kunne ikke nå skylagringen. Nye endringer er ikke bekreftet lagret i skyen.</p><button class="text-button" onclick={() => cloud?.refresh()}>Prøv igjen</button>{/if}
-        {#if cloudStatus === 'invalid'}<p>Åpne den opprinnelige hemmelige lenken for å hente listen din.</p><button class="text-button" onclick={createCloud}>Opprett en ny, tom skyliste</button>{/if}
-        {#if cloudStatus === 'conflict'}<p>Listen er endret i en annen nettleser. Dine endringer er beholdt her. Du kan eksportere dem før du velger hvilken versjon som skal lagres.</p><div class="sync-panel__actions"><button class="button button--secondary" onclick={() => { if (confirm('Forkaste endringene her og hente skylisten?')) cloud?.resolve(false); }}>Hent skylisten</button><button class="button button--secondary" onclick={() => { if (confirm('Erstatte skylisten med endringene her?')) cloud?.resolve(true); }}>Behold mine endringer</button><button class="text-button" onclick={exportData}>Eksporter mine endringer</button></div>{/if}
-        {#if backupFailed}<p role="alert">Kunne ikke lagre en lokal reserve. Eksporter ulagrede endringer før du lukker siden.</p>{/if}
-        {#if cloudLoaded && (localData.talks.length || localData.titles.length) && !localWasDemo}
-          <div class="sync-panel__transfer"><p>Det finnes også en lokal liste i denne nettleseren.</p><button class="text-button" disabled={!canEdit || cloudStatus === 'conflict'} onclick={transferLocal}>Overfør den lokale listen til skyen</button></div>
-        {/if}
-        {#if linkVisible && privateLink}<label class="field">Hemmelig lenke<input readonly value={privateLink} onclick={(event) => event.currentTarget.select()} /></label><p>Ta vare på lenken. Alle som har den, kan lese og endre listen. Bruk samme lenke i den andre nettleseren.</p>{/if}
-      </section>
       {#if notice}<div class="notice" role="alert"><CircleHelp size={20} /><span>{notice}</span><button aria-label="Lukk melding" onclick={() => notice = ''}><X size={18} /></button></div>{/if}
       {#if demoMode}<div class="demo-banner"><span><Sparkles size={16} /> Eksempeldata</span><button onclick={clearDemo}>Slett eksempeldata <ArrowRight size={14} /></button></div>{/if}
       <section class="page-heading"><div><h1>{heading}</h1></div>{#if view !== 'catalog'}<button class="button button--primary" disabled={!canEdit} onclick={() => edit()}><Plus size={18} />Ny innsending</button>{/if}</section>
@@ -306,6 +291,21 @@
       </section>
       {#if view === 'overview' && deadlines.length}<section class="deadline-panel"><CalendarDays size={20} /><div><h2>CFP-frister <span>({deadlines.length})</span></h2></div><div class="deadline-panel__items">{#each deadlines as talk}<button onclick={() => edit(talk)}>{talk.event}<span>{formatDate(talk.deadline)}</span><ArrowUpRight size={16} /></button>{/each}</div></section>{/if}
       {/if}
+      <section class="sync-panel" aria-label="Skylagring">
+        <div class="sync-panel__heading"><strong aria-live="polite">{cloudLabels[cloudStatus]}</strong>
+          {#if !cloudToken}<button class="button button--secondary" onclick={createCloud}>Lagre i skyen</button>
+          {:else if cloudLoaded}<button class="button button--secondary" onclick={copyLink}>Kopier hemmelig lenke</button>{/if}
+        </div>
+        {#if !cloudToken}<p>Få samme foredrag, innsendinger og reiseplaner i flere nettlesere med en hemmelig lenke.</p>{/if}
+        {#if cloudStatus === 'offline'}<p>Kunne ikke nå skylagringen. Nye endringer er ikke bekreftet lagret i skyen.</p><button class="text-button" onclick={() => cloud?.refresh()}>Prøv igjen</button>{/if}
+        {#if cloudStatus === 'invalid'}<p>Åpne den opprinnelige hemmelige lenken for å hente listen din.</p><button class="text-button" onclick={createCloud}>Opprett en ny, tom skyliste</button>{/if}
+        {#if cloudStatus === 'conflict'}<p>Listen er endret i en annen nettleser. Dine endringer er beholdt her. Du kan eksportere dem før du velger hvilken versjon som skal lagres.</p><div class="sync-panel__actions"><button class="button button--secondary" onclick={() => { if (confirm('Forkaste endringene her og hente skylisten?')) cloud?.resolve(false); }}>Hent skylisten</button><button class="button button--secondary" onclick={() => { if (confirm('Erstatte skylisten med endringene her?')) cloud?.resolve(true); }}>Behold mine endringer</button><button class="text-button" onclick={exportData}>Eksporter mine endringer</button></div>{/if}
+        {#if backupFailed}<p role="alert">Kunne ikke lagre en lokal reserve. Eksporter ulagrede endringer før du lukker siden.</p>{/if}
+        {#if cloudLoaded && (localData.talks.length || localData.titles.length) && !localWasDemo}
+          <div class="sync-panel__transfer"><p>Det finnes også en lokal liste i denne nettleseren.</p><button class="text-button" disabled={!canEdit || cloudStatus === 'conflict'} onclick={transferLocal}>Overfør den lokale listen til skyen</button></div>
+        {/if}
+        {#if linkVisible && privateLink}<label class="field">Hemmelig lenke<input readonly value={privateLink} onclick={(event) => event.currentTarget.select()} /></label><p>Ta vare på lenken. Alle som har den, kan lese og endre listen. Bruk samme lenke i den andre nettleseren.</p>{/if}
+      </section>
     </div>
   </main>
 </div>
