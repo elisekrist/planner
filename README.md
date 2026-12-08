@@ -37,11 +37,15 @@ npm run preview
 
 ## Lagring
 
-Data lagres i `localStorage` for nettleseren og adressen du bruker. Appen har ingen server, innlogging eller synkronisering. Eksporter regelmessig en sikkerhetskopi, spesielt før du bytter nettleser, adresse eller enhet, eller sletter nettleserdata. Eksporten inkluderer også notater.
+Trykk **Lagre i skyen** for å lagre foredrag, innsendinger og reiseplaner i Supabase. Overfør den lokale listen med knappen som vises, og åpne den hemmelige lenken i andre nettlesere for å se samme data. Endringer lagres automatisk; statusen viser når de er bekreftet lagret. Alle som har lenken, kan lese og endre listen. Ta vare på den.
+
+Før skylagring aktiveres, lagres data bare i nettleserens `localStorage`. Den lokale listen beholdes som reserve etter overføring. Eksporter regelmessig en sikkerhetskopi, som også inkluderer notater. [docs/database.md](docs/database.md) beskriver lenketilgang, publisering og testresultater.
 
 ## Struktur og CSS
 
 - `src/App.svelte`: grensesnitt, redigering og lokal lagring.
+- `src/lib/cloud.js`: skylagring, utkast og konfliktkontroll.
+- `supabase/functions/planner-link/index.ts`: API med autentisering via hemmelig lenke.
 - `src/app.css`: responsiv CSS med BEM, for eksempel `talk-card`, `talk-card__date` og `logistic--done`. Farger og skrifter styres av CSS-variabler øverst i filen.
 - `src/lib/planner.js`: datamodell, oppgavelogikk, importvalidering og eksempeldata.
 - `src/lib/planner.test.js`: tester som kjører direkte med Node, uten installerte pakker.
@@ -50,4 +54,4 @@ Ikoner kommer fra Lucide. Open Sans og Press Start 2P hentes fra Google Fonts n�
 
 ## Verifisering i oppsettsmiljøet
 
-Alle 21 logikktester består, inkludert avvisning og gjenåpning, flere innsendinger til samme arrangement, uavhengige statuser, foredragslisten og migrering av gamle sikkerhetskopier. `npm run check` består uten feil eller advarsler, og `npm run build` består. Utseendet er ikke verifisert i nettleser.
+Logikktestene inkluderer skylagring, samtidige endringer og gjenoppretting etter nettverksfeil. Den publiserte Supabase-funksjonen er testet med to uavhengige klienter. Utseendet er ikke verifisert i nettleser; se [databaseveiledningen](docs/database.md) for detaljer.

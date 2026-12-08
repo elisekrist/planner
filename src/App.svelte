@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
+  import { CloudPlanner, newToken, validToken, linkFor } from './lib/cloud.js';
   import { LayoutDashboard, Mic2, Plane, Archive, Plus, Search, ArrowUpRight, ArrowRight, MapPin, Clock3, Hotel, Check, X, Download, Upload, CalendarDays, CircleHelp, Trash2, FileText, Wallet, Sparkles, Heart } from 'lucide-svelte';
   import { emptyTalk, tasksFor, statuses, owners, demoTalks, validateTalks, uniqueTitles, createSubmissions, readPlannerData, submissionsForView } from './lib/planner.js';
 
@@ -17,6 +19,83 @@
   let importInput: HTMLInputElement;
   let formError = $state('');
   let demoMode = $state(loadDemoMode());
+  let localData = $state(initialData);
+  let localWasDemo = $state(loadDemoMode());
+  let cloudToken = $state('');
+  let cloudStatus = $state('local');
+  let cloudLoaded = $state(false);
+  let backupFailed = $state(false);
+  let linkVisible = $state(false);
+  let privateLink = $state('');
+  let cloud: CloudPlanner | undefined;
+  const cloudLabels: Record<string, string> = {
+    local: 'Lagres i denne nettleseren', loading: 'Henter fra skyen …',
+    ready: 'Lagret i skyen', saving: 'Lagrer i skyen …',
+    offline: 'Ingen kontakt med skyen', conflict: 'Endringer må avklares', invalid: 'Lenken er ugyldig',
+  };
+  let canEdit = $derived(!cloudToken || (cloudLoaded && cloudStatus !== 'invalid'));
+
+  onMount(() => {
+    const params = new URLSearchParams(location.hash.slice(1));
+    let savedToken = '';
+    try { savedToken = localStorage.getItem('podium-cloud-token') || ''; } catch { /* Link still works. */ }
+    const token = params.has('podium') ? params.get('podium') || '' : savedToken;
+    if (token && validToken(token)) void connectCloud(token);
+    else if (params.has('podium')) { cloudToken = 'invalid'; cloudStatus = 'invalid'; }
+    const refresh = () => { if (document.visibilityState === 'visible' && !dialog?.open) void cloud?.refresh(); };
+    const interval = setInterval(refresh, 15000);
+    window.addEventListener('focus', refresh);
+    window.addEventListener('online', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (cloud?.dirty) { event.preventDefault(); event.returnValue = ''; }
+    };
+    window.addEventListener('beforeunload', beforeUnload);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('online', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('beforeunload', beforeUnload);
+    };
+  });
+
+  async function connectCloud(token: string, create = false) {
+    cloudToken = token;
+    cloudLoaded = false;
+    cloudStatus = 'loading';
+    try { localStorage.setItem('podium-cloud-token', token); } catch { /* Keep URL as recovery. */ }
+    privateLink = linkFor(token, location.href);
+    history.replaceState(null, '', privateLink);
+    cloud = new CloudPlanner(token, {
+      storage: {
+        getItem: (key: string) => localStorage.getItem(key),
+        setItem: (key: string, value: string) => localStorage.setItem(key, value),
+      },
+      onChange: (state: { status: string; data: ReturnType<typeof readPlannerData> | null; backupFailed: boolean }) => {
+        cloudStatus = state.status;
+        backupFailed = state.backupFailed;
+        if (state.data) {
+          talks = state.data.talks;
+          catalog = state.data.titles;
+          cloudLoaded = true;
+          demoMode = false;
+        }
+      },
+    });
+    await cloud.connect(create);
+    if (create && cloudStatus === 'ready') linkVisible = true;
+  }
+  function createCloud() { void connectCloud(newToken(), true); }
+  async function copyLink() {
+    linkVisible = true;
+    try { await navigator.clipboard.writeText(privateLink); notice = 'Lenken er kopiert. Åpne den i den andre nettleseren.'; }
+    catch { notice = 'Kopier den hemmelige lenken fra feltet.'; }
+  }
+  function transferLocal() {
+    if ((talks.length || catalog.length) && !confirm('Erstatte skylisten med listen fra denne nettleseren? Eksporter gjerne en sikkerhetskopi først.')) return;
+    persist(localData.talks, localData.titles);
+  }
   let selectedTitles = $state<string[]>([]);
   let newTitle = $state('');
   let titleError = $state('');
@@ -38,10 +117,18 @@
     }
   }
   function persist(next: Talk[], nextTitles: string[] = catalog) {
+    if (cloudToken) {
+      if (!cloud?.update({ version: 2, talks: next, titles: nextTitles })) {
+        notice = 'Vent til skylisten er hentet før du endrer den. Ved feil kan du prøve å hente den på nytt.';
+        return false;
+      }
+      return true;
+    }
     try {
       localStorage.setItem(storageKey, JSON.stringify({ version: 2, talks: next, titles: nextTitles }));
       talks = next;
       catalog = nextTitles;
+      localData = { version: 2, talks: next, titles: nextTitles };
       notice = '';
       return true;
     } catch {
@@ -53,6 +140,7 @@
   }
   function navigate(next: View) { view = next; filter = 'all'; search = ''; newTitle = ''; titleError = ''; }
   function edit(talk?: Talk) {
+    if (!canEdit) return;
     form = talk ? { ...talk } : emptyTalk();
     formError = '';
     selectedTitles = [];
@@ -122,9 +210,10 @@
   }
   function setDemo(value: boolean) {
     demoMode = value;
+    if (!cloudToken) localWasDemo = value;
     try { localStorage.setItem('podium-demo', String(value)); } catch { /* Main save reports storage errors. */ }
   }
-  function startDemo() { persist(demoTalks()); setDemo(true); }
+  function startDemo() { if (cloudToken) return; persist(demoTalks()); setDemo(true); }
   function clearDemo() {
     if (confirm('Vil du slette alle foredragene i eksempeloversikten og starte på nytt?')) { persist([]); setDemo(false); }
   }
@@ -152,21 +241,36 @@
         <button class="sidebar__link" class:sidebar__link--active={view === item.id} aria-current={view === item.id ? 'page' : undefined} onclick={() => navigate(item.id as View)}><item.icon size={19} strokeWidth={1.7} />{item.label}{#if item.id === 'talks'}<span class="sidebar__count">{active.length}</span>{/if}</button>
       {/each}
     </nav>
-    <div class="sidebar__footer"><span class="sidebar__storage-dot"></span>Lagres i denne nettleseren<button class="sidebar__backup" onclick={exportData} title="Eksporter sikkerhetskopi" aria-label="Eksporter sikkerhetskopi"><Download size={16} /></button></div>
+    <div class="sidebar__footer"><span class="sidebar__storage-dot"></span><span aria-live="polite">{cloudLabels[cloudStatus]}</span><button class="sidebar__backup" onclick={exportData} title="Eksporter sikkerhetskopi" aria-label="Eksporter sikkerhetskopi"><Download size={16} /></button></div>
   </aside>
 
   <main class="workspace">
     <div class="workspace__content">
+      <section class="sync-panel" aria-label="Skylagring">
+        <div class="sync-panel__heading"><strong aria-live="polite">{cloudLabels[cloudStatus]}</strong>
+          {#if !cloudToken}<button class="button button--secondary" onclick={createCloud}>Lagre i skyen</button>
+          {:else if cloudLoaded}<button class="button button--secondary" onclick={copyLink}>Kopier hemmelig lenke</button>{/if}
+        </div>
+        {#if !cloudToken}<p>Få samme foredrag, innsendinger og reiseplaner i flere nettlesere med en hemmelig lenke.</p>{/if}
+        {#if cloudStatus === 'offline'}<p>Kunne ikke nå skylagringen. Nye endringer er ikke bekreftet lagret i skyen.</p><button class="text-button" onclick={() => cloud?.refresh()}>Prøv igjen</button>{/if}
+        {#if cloudStatus === 'invalid'}<p>Åpne den opprinnelige hemmelige lenken for å hente listen din.</p><button class="text-button" onclick={createCloud}>Opprett en ny, tom skyliste</button>{/if}
+        {#if cloudStatus === 'conflict'}<p>Listen er endret i en annen nettleser. Dine endringer er beholdt her. Du kan eksportere dem før du velger hvilken versjon som skal lagres.</p><div class="sync-panel__actions"><button class="button button--secondary" onclick={() => { if (confirm('Forkaste endringene her og hente skylisten?')) cloud?.resolve(false); }}>Hent skylisten</button><button class="button button--secondary" onclick={() => { if (confirm('Erstatte skylisten med endringene her?')) cloud?.resolve(true); }}>Behold mine endringer</button><button class="text-button" onclick={exportData}>Eksporter mine endringer</button></div>{/if}
+        {#if backupFailed}<p role="alert">Kunne ikke lagre en lokal reserve. Eksporter ulagrede endringer før du lukker siden.</p>{/if}
+        {#if cloudLoaded && (localData.talks.length || localData.titles.length) && !localWasDemo}
+          <div class="sync-panel__transfer"><p>Det finnes også en lokal liste i denne nettleseren.</p><button class="text-button" disabled={!canEdit || cloudStatus === 'conflict'} onclick={transferLocal}>Overfør den lokale listen til skyen</button></div>
+        {/if}
+        {#if linkVisible && privateLink}<label class="field">Hemmelig lenke<input readonly value={privateLink} onclick={(event) => event.currentTarget.select()} /></label><p>Ta vare på lenken. Alle som har den, kan lese og endre listen. Bruk samme lenke i den andre nettleseren.</p>{/if}
+      </section>
       {#if notice}<div class="notice" role="alert"><CircleHelp size={20} /><span>{notice}</span><button aria-label="Lukk melding" onclick={() => notice = ''}><X size={18} /></button></div>{/if}
       {#if demoMode}<div class="demo-banner"><span><Sparkles size={16} /> Eksempeldata</span><button onclick={clearDemo}>Slett eksempeldata <ArrowRight size={14} /></button></div>{/if}
-      <section class="page-heading"><div><h1>{heading}</h1></div>{#if view !== 'catalog'}<button class="button button--primary" onclick={() => edit()}><Plus size={18} />Ny innsending</button>{/if}</section>
+      <section class="page-heading"><div><h1>{heading}</h1></div>{#if view !== 'catalog'}<button class="button button--primary" disabled={!canEdit} onclick={() => edit()}><Plus size={18} />Ny innsending</button>{/if}</section>
 
       {#if view === 'catalog'}
         <section class="talk-section" aria-label="Mine foredrag">
           <div class="section-heading section-heading--talks"><span class="section-heading__count">{catalog.length} foredrag</span><div class="section-heading__actions"><button class="icon-button" title="Importer sikkerhetskopi" aria-label="Importer sikkerhetskopi" onclick={() => importInput.click()}><Upload size={17} /></button><button class="icon-button" title="Eksporter sikkerhetskopi" aria-label="Eksporter sikkerhetskopi" onclick={exportData}><Download size={17} /></button></div></div>
-          <form class="catalog__form" onsubmit={(event) => { event.preventDefault(); addTitle(); }}>
+          <form class="catalog__form" onsubmit={(event) => { event.preventDefault(); if (canEdit) addTitle(); }}>
             <label class="field">Tittel<input required maxlength="200" bind:value={newTitle} aria-invalid={titleError ? 'true' : undefined} aria-describedby={titleError ? 'catalog-error' : undefined} /></label>
-            <button class="button button--primary" type="submit"><Plus size={17} />Legg til</button>
+            <button class="button button--primary" type="submit" disabled={!canEdit}><Plus size={17} />Legg til</button>
           </form>
           {#if titleError}<p id="catalog-error" class="catalog__error" role="alert">{titleError}</p>{/if}
           {#if catalog.length}
@@ -198,7 +302,7 @@
         <div class="toolbar"><div class="tabs" aria-label="Filtrer på status">{#each (view === 'archive' ? ['all', 'completed', 'rejected'] : view === 'travel' ? ['all', 'accepted', 'completed'] : view === 'talks' ? ['all', 'accepted', 'submitted', 'draft', 'rejected'] : ['all', 'accepted', 'submitted', 'draft']) as status}<button class="tabs__tab" class:tabs__tab--active={filter === status} aria-pressed={filter === status} onclick={() => filter = status}>{status === 'all' ? 'Alle' : statusLabel(status)}</button>{/each}</div><label class="search"><Search size={16} /><input aria-label="Søk etter foredrag, konferanse eller sted" placeholder="Søk i foredrag …" bind:value={search} />{#if search}<button aria-label="Tøm søk" onclick={() => search = ''}><X size={14} /></button>{/if}</label></div>
         {#if visible.length}
           <div class="talk-list">{#each visible as talk (talk.id)}<button class="talk-card" onclick={() => edit(talk)}><div class="talk-card__date">{#if talk.date}<span>{formatDate(talk.date, { month: 'short' }).replace('.', '')}</span><strong>{new Date(`${talk.date}T12:00:00`).getDate()}</strong>{:else}<CalendarDays size={22} /><span>Udatert</span>{/if}</div><div class="talk-card__body"><div class="talk-card__event">{talk.event}<span class="status status--{talk.status}"><span></span>{statusLabel(talk.status)}</span></div><h3>{talk.title}</h3><div class="talk-card__meta"><span><MapPin size={13} />{talk.location || 'Sted ikke satt'}</span><span><Clock3 size={13} />{talk.duration} min</span>{#if talk.date}<span class="talk-card__year">{talk.date.slice(0, 4)}</span>{/if}</div></div><div class="talk-card__logistics">{#if ['accepted', 'completed'].includes(talk.status)}<span class="logistic" class:logistic--done={talk.flightBooked || talk.flightOwner === 'none'}><Plane size={15} />{talk.flightOwner === 'none' ? 'Fly ikke nødvendig' : talk.flightBooked ? 'Fly i orden' : 'Fly gjenstår'}</span><span class="logistic" class:logistic--done={talk.hotelBooked || talk.hotelOwner === 'none'}><Hotel size={15} />{talk.hotelOwner === 'none' ? 'Hotell ikke nødvendig' : talk.hotelBooked ? 'Hotell i orden' : 'Hotell gjenstår'}</span>{#if talk.status === 'completed'}<span class="logistic" class:logistic--done={talk.reimbursement !== 'pending'}><Wallet size={15} />{talk.reimbursement === 'sent' ? 'Refusjon sendt' : talk.reimbursement === 'none' ? 'Ingen refusjon' : 'Refusjon gjenstår'}</span>{/if}{:else if talk.status === 'draft' && talk.deadline}<span class="talk-card__deadline">CFP-frist {formatDate(talk.deadline)}</span>{/if}</div><ArrowUpRight class="talk-card__arrow" size={20} strokeWidth={1.5} /></button>{/each}</div>
-        {:else}<div class="empty-state"><span class="empty-state__icon"><Mic2 size={27} strokeWidth={1.4} /></span><h3>{search || filter !== 'all' ? 'Ingen foredrag matcher søket' : view === 'archive' ? 'Arkivet er tomt' : view === 'travel' ? 'Ingen reiser' : 'Ingen foredrag ennå'}</h3>{#if talks.length === 0 && view === 'overview'}<div class="empty-state__actions"><button class="text-button" onclick={startDemo}>Vis eksempeldata <ArrowRight size={15} /></button></div>{/if}</div>{/if}
+        {:else}<div class="empty-state"><span class="empty-state__icon"><Mic2 size={27} strokeWidth={1.4} /></span><h3>{search || filter !== 'all' ? 'Ingen foredrag matcher søket' : view === 'archive' ? 'Arkivet er tomt' : view === 'travel' ? 'Ingen reiser' : 'Ingen foredrag ennå'}</h3>{#if talks.length === 0 && view === 'overview' && !cloudToken}<div class="empty-state__actions"><button class="text-button" onclick={startDemo}>Vis eksempeldata <ArrowRight size={15} /></button></div>{/if}</div>{/if}
       </section>
       {#if view === 'overview' && deadlines.length}<section class="deadline-panel"><CalendarDays size={20} /><div><h2>CFP-frister <span>({deadlines.length})</span></h2></div><div class="deadline-panel__items">{#each deadlines as talk}<button onclick={() => edit(talk)}>{talk.event}<span>{formatDate(talk.deadline)}</span><ArrowUpRight size={16} /></button>{/each}</div></section>{/if}
       {/if}

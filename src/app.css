@@ -324,3 +324,11 @@ input, select, textarea { min-width: 0; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; scroll-behavior: auto !important; }
 }
+
+.sync-panel { margin-bottom: 24px; padding: 16px 20px; border: 2px solid var(--ink); background: #fff; box-shadow: 3px 3px 0 var(--lilac); }
+.sync-panel__heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.sync-panel p { margin: 10px 0; font-size: 0.875rem; line-height: 1.6; }
+.sync-panel__actions { display: flex; gap: 12px; flex-wrap: wrap; }
+.sync-panel__transfer { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--border, #d9c8d2); }
+.sync-panel .field { margin-top: 14px; }
+.sync-panel input { min-width: 0; width: 100%; font-size: 0.8rem; }
